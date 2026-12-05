@@ -4,7 +4,7 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* The ·modern palette (pg·modern, octo·modern) in teal: primary hue 200, clear of the green of
+/* The ·modern palette (Lanthorn, octo·modern) in teal: primary hue 200, clear of the green of
    --success, the red of --danger and the blue/orange calendar colours, over faintly teal neutrals. */
 :root {
 	--background: oklch(99% 0.005 200);
