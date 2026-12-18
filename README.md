@@ -214,6 +214,8 @@ Without it, transcripts work the same, but the other people on a call aren't tol
 - **Slack.** Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps) (*From scratch*), open **Incoming Webhooks**, turn them on, and **Add New Webhook to Workspace** for the channel you want. Paste the URL into Settings → Slack & tasks. For a channel per context, fill in *Slack webhook per context* (`work:https://hooks.slack.com/…,side:https://hooks.slack.com/…`).
 
   Once a meeting has its summary, Slack gets the title, time, length and attendees, the summary, and every action item with its details, owner, due date, priority, destination and a link to the moment it was said. Each meeting is posted once; **Slack → Send again** on a recording's page posts it again.
+
+  **Morning digest** (on by default): each working day (Monday to Friday) once your working hours start (Settings → Profile), Slack gets what's waiting: recordings not opened yet, with links, and action items to approve, approved but not sent, and overdue. Nothing is posted on a day when nothing is waiting. With only per-context webhooks, each context gets its own.
 - **Akiflow** has no public API, so Debrief posts each task to a webhook and an automation creates it.
   1. In Zapier (or Make, or IFTTT), create a Zap with a **Webhooks by Zapier → Catch Hook** trigger and an **Akiflow → Create Task** action.
   2. Map `title`, `description`, `date`, `due_date`, `duration` and `priority` from the hook.
@@ -427,6 +429,12 @@ See [step 4](#4-set-it-up-in-the-browser) for what each section holds. A few det
 - Settings lists the apps using the microphone right now; click one to add a rule for it.
 - A recording started for an app stops when that app has let go of the microphone for 45 seconds (adjustable). One started by hand runs until you stop it.
 - *Not now* holds until that app lets go of the microphone; the next call asks again. Stopping a recording yourself does the same, even for an app set to *Always record*: it won't start again until the next call.
+
+**Reminders** (on by default; Settings → On this computer). The recorder asks Debrief every two minutes what's waiting and shows it in its popup, with **Open** to go straight there:
+- **Ready to review**, when a recording made on this computer has its summary (or is transcribed, with summaries off): its title and how many action items it has to approve.
+- **Waiting in Debrief**, once each working morning when your working hours start: recordings to review and action items to approve, if there are any. It counts the device's context, if it has one.
+
+Neither shows during a recording or over another question; they wait for the next check.
 
 **What's recorded.** Your microphone on the left channel and the call on the right, as Opus at 48 kbit/s: about 21 MB an hour. Pick a microphone in Settings, or turn off the computer's audio.
 

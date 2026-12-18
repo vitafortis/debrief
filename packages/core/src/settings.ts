@@ -213,6 +213,8 @@ export const SETTINGS: SettingDef[] = [
   // Slack
   { key: "SLACK_WEBHOOK_URL", group: "notifications", section: "Slack", label: "Incoming webhook", type: "secret", placeholder: "https://hooks.slack.com/services/…", help: "Make one at api.slack.com/apps → Incoming Webhooks." },
   { key: "SLACK_WEBHOOKS", group: "notifications", label: "Slack webhook per context", type: "secret", placeholder: "work:https://hooks.slack.com/…,side:https://hooks.slack.com/…", help: "A context without one uses the webhook above.", advanced: true },
+  { key: "SLACK_DIGEST", group: "notifications", section: "Slack", label: "Morning digest", type: "bool", default: "true", help: "Each working morning, when your working hours start: the recordings to review and action items to approve, if there are any." },
+  { key: "SLACK_DIGEST_SENT", group: "notifications", label: "Last morning digest", type: "text", hidden: true },
 
   // Tasks
   { key: "AKIFLOW_WEBHOOK_URL", group: "tasks", section: "Akiflow", label: "Webhook", type: "secret", placeholder: "https://hooks.zapier.com/…", help: "A Zapier, Make or IFTTT hook that creates the Akiflow task." },

@@ -466,3 +466,51 @@ test("Google accounts: several connect, one connected before moves over with its
   await db.execute(sql`delete from settings`);
   await s.loadSettings(db);
 });
+
+test("reminders: what's waiting, a device's recordings once ready, and one Slack digest a working day", { skip }, async () => {
+  const s = await import("../src/settings");
+  const db = core!.getDb();
+  const [rec] = await db
+    .insert(core!.recordings)
+    .values({ filePath: "lap/r/audio.opus", recordedAt: new Date(Date.now() - 3600_000), durationSecs: 900, status: "done", device: "lap" })
+    .returning();
+  const [t] = await db.insert(core!.transcripts).values({ recordingId: rec.id, content: "Pricing review." }).returning();
+  await db.insert(core!.tasks).values([
+    { transcriptId: t.id, itemNumber: 1, description: "Send the quote", dueDate: "2020-01-01" },
+    { transcriptId: t.id, itemNumber: 2, description: "Book the venue" },
+  ]);
+  const w = await core!.waiting(db);
+  assert.ok(w.toReview >= 1 && w.toApprove >= 2 && w.overdue >= 1);
+  assert.ok(w.recordings.some((r) => r.id === t.id && r.pendingTasks === 2));
+  assert.match(core!.waitingLine({ toReview: 1, recordings: [], toApprove: 2, toSend: 0, overdue: 1 }), /^1 recording to review · 2 action items to approve · 1 overdue$/);
+
+  // Ready once summarized (or straight away with summaries off); only this device's; not once opened.
+  const since = new Date(Date.now() - 60_000);
+  assert.ok((await core!.listReady(db, "lap", since, false)).some((m) => m.id === t.id));
+  assert.ok(!(await core!.listReady(db, "lap", since, true)).some((m) => m.id === t.id));
+  await db.update(core!.transcripts).set({ tasksExtractedAt: new Date() }).where(sql`id = ${t.id}`);
+  assert.ok((await core!.listReady(db, "lap", since, true)).some((m) => m.id === t.id));
+  assert.ok(!(await core!.listReady(db, "desk", since, true)).some((m) => m.id === t.id));
+
+  // Slack: on a working day from the start of working hours, once.
+  const posted: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    posted.push(String(init.body));
+    return new Response("ok");
+  }) as typeof fetch;
+  try {
+    await s.saveSettings(db, { SLACK_WEBHOOK_URL: "https://hooks.slack.com/x", WORK_DAY_START: "9", TZ: "UTC" });
+    assert.equal(await core!.sendSlackDigest(db, new Date("2026-12-16T08:30:00Z")), null);
+    assert.equal(await core!.sendSlackDigest(db, new Date("2026-12-19T10:00:00Z")), null); // a Saturday
+    assert.deepEqual(await core!.sendSlackDigest(db, new Date("2026-12-16T09:05:00Z")), ["everything"]);
+    assert.equal(await core!.sendSlackDigest(db, new Date("2026-12-16T11:00:00Z")), null);
+    assert.equal(posted.length, 1);
+    assert.match(posted[0], /Waiting in Debrief/);
+    assert.match(posted[0], new RegExp(`<https://[^|]+/recordings/${t.id}\\|`));
+  } finally {
+    globalThis.fetch = realFetch;
+    await s.saveSettings(db, { SLACK_WEBHOOK_URL: "", WORK_DAY_START: null, TZ: null, SLACK_DIGEST_SENT: null });
+    await db.delete(core!.recordings).where(sql`id = ${rec.id}`);
+  }
+});

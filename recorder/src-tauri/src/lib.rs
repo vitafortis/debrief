@@ -5,6 +5,7 @@
 pub mod audio;
 pub mod detect;
 pub mod mute;
+pub mod reminders;
 pub mod setup;
 mod icons;
 pub mod screens;
@@ -38,19 +39,25 @@ struct Active {
 }
 
 /// A question the popup is showing.
-#[derive(Clone, serde::Serialize)]
+#[derive(Clone, Default, serde::Serialize)]
 struct Prompt {
-    kind: &'static str, // "start" | "stopped" | "error"
+    kind: &'static str, // "start" | "stopped" | "error" | "notice"
     app: String,
     message: String,
     /// The app's bundle id or exe, to record just its sound.
     #[serde(skip)]
     app_id: String,
+    /// A notice's heading ("Ready to review").
+    #[serde(skip_serializing_if = "String::is_empty")]
+    heading: String,
+    /// Where a notice's Open goes.
+    #[serde(skip)]
+    url: String,
 }
 
 impl Prompt {
     fn error(message: impl Into<String>) -> Self {
-        Self { kind: "error", app: String::new(), message: message.into(), app_id: String::new() }
+        Self { kind: "error", message: message.into(), ..Default::default() }
     }
 }
 
@@ -219,7 +226,7 @@ fn watch(app: AppHandle) {
             }
             if let Some(t) = stop {
                 stop_recording(&app, &format!("{t} let go of the microphone"));
-                show_prompt(&app, Prompt { kind: "stopped", app: t.clone(), message: format!("{t} has finished with the microphone. The recording is going to Debrief."), app_id: String::new() });
+                show_prompt(&app, Prompt { kind: "stopped", app: t.clone(), message: format!("{t} has finished with the microphone. The recording is going to Debrief."), app_id: String::new(), ..Default::default() });
                 continue;
             }
             if st.active.lock().unwrap().is_some() {
@@ -239,14 +246,14 @@ fn watch(app: AppHandle) {
                         if let Err(e) = start_recording(&app, Some(u.clone()), None) {
                             log::error!("Couldn't start recording: {e:#}");
                             st.snoozed.lock().unwrap().insert(u.name.clone());
-                            show_prompt(&app, Prompt { kind: "error", app: u.name.clone(), message: format!("Couldn't start recording: {e}"), app_id: String::new() });
+                            show_prompt(&app, Prompt { kind: "error", app: u.name.clone(), message: format!("Couldn't start recording: {e}"), app_id: String::new(), ..Default::default() });
                         }
                         break;
                     }
                     Action::Ask => {
                         let showing = st.prompt.lock().unwrap().as_ref().map(|p| p.kind == "start" && p.app == u.name).unwrap_or(false);
                         if !showing {
-                            show_prompt(&app, Prompt { kind: "start", app: u.name.clone(), message: format!("{} is using your microphone.", u.name), app_id: u.id.clone() });
+                            show_prompt(&app, Prompt { kind: "start", app: u.name.clone(), message: format!("{} is using your microphone.", u.name), app_id: u.id.clone(), ..Default::default() });
                         }
                         break;
                     }
@@ -262,7 +269,7 @@ fn show_prompt(app: &AppHandle, p: Prompt) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         // Asking needs room for the name and Record; a notice, for a few lines of text.
-        let (w, h) = (360.0, if p.kind == "start" { 150.0 } else { 190.0 });
+        let (w, h) = (360.0, if p.kind == "start" || p.kind == "notice" { 150.0 } else { 190.0 });
         // Shown without taking focus: keys typed into the call (or a screen
         // recorder) stay there instead of landing on Record.
         if let Some(win) = app2.get_webview_window("prompt") {
@@ -588,6 +595,49 @@ async fn fetch_and_install(app: &AppHandle, r: &update::Release) -> anyhow::Resu
     Ok(true)
 }
 
+// --- Reminders -------------------------------------------------------------------
+
+/// Every two minutes, asks Debrief what's waiting and shows it in the popup:
+/// a recording from here that's ready, or the morning reminder. Not while
+/// recording or over another question; it's shown on a later pass instead.
+fn remind(app: AppHandle, seen_path: PathBuf) {
+    std::thread::Builder::new()
+        .name("reminders".into())
+        .spawn(move || {
+            let mut seen = reminders::Seen::load(&seen_path);
+            std::thread::sleep(Duration::from_secs(90));
+            loop {
+                let st = app.state::<State>();
+                let s = st.settings.read().unwrap().clone();
+                let busy = st.active.lock().unwrap().is_some() || st.prompt.lock().unwrap().is_some();
+                if s.reminders && !s.api_key.trim().is_empty() && !busy {
+                    let now = chrono::Utc::now();
+                    let since = seen.since.unwrap_or(now - chrono::Duration::hours(1));
+                    let mut last_err = None;
+                    for server in s.servers() {
+                        match reminders::fetch(&server, &s.api_key, &s.device_name, since) {
+                            Ok(reply) => {
+                                if let Some(n) = reminders::next(&reply, &mut seen, &server, now) {
+                                    log::info!("Reminder: {}: {}", n.heading, n.message);
+                                    show_prompt(&app, Prompt { kind: "notice", heading: n.heading, message: n.message, url: n.url, ..Default::default() });
+                                }
+                                seen.save(&seen_path);
+                                last_err = None;
+                                break;
+                            }
+                            Err(e) => last_err = Some(e),
+                        }
+                    }
+                    if let Some(e) = last_err {
+                        log::debug!("Reminders: {e:#}");
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(120));
+            }
+        })
+        .expect("reminders thread");
+}
+
 // --- Commands for the windows --------------------------------------------------
 
 #[tauri::command]
@@ -740,6 +790,9 @@ fn answer_prompt(app: AppHandle, answer: String, title: Option<String>) -> Resul
         let _ = w.hide();
     }
     let Some(p) = p else { return Ok(()) };
+    if answer == "open" && !p.url.is_empty() {
+        let _ = tauri_plugin_opener::open_url(&p.url, None::<&str>);
+    }
     if p.kind != "start" {
         return Ok(());
     }
@@ -846,6 +899,7 @@ pub fn run() {
                 std::thread::sleep(Duration::from_secs(5));
                 refresh_tray(&h);
             });
+            remind(app.handle().clone(), config_dir.join("reminders.json"));
             // Look for a newer version a minute after starting, then once a day.
             let h = app.handle().clone();
             std::thread::spawn(move || {
