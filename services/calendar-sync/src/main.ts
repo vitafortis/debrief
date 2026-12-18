@@ -5,7 +5,7 @@
  * and archive it), when a summary is saved (to write the notes file and tell
  * Slack), when "Sync now" is pressed, and when settings change. Each pass
  * also archives recordings, removes the server's old copies and finishes
- * uploads that stopped.
+ * uploads that stopped. Each working morning it posts what's waiting to Slack.
  */
 import pg from "pg";
 import {
@@ -18,6 +18,7 @@ import {
   loadSettings,
   publishMeeting,
   pruneLocalCopies,
+  sendSlackDigest,
   settingNumber,
   startStatusReports,
 } from "@debrief/core";
@@ -71,6 +72,16 @@ async function sync(reason: string) {
     void sync("queued");
   }
 }
+
+// The Slack morning digest: checked every few minutes, sent once a working day.
+setInterval(async () => {
+  try {
+    const sent = await sendSlackDigest(db);
+    if (sent?.length) log(`Sent the morning digest to Slack (${sent.join(", ")})`);
+  } catch (err) {
+    log("Couldn't send the morning digest:", (err as Error).message);
+  }
+}, 5 * 60_000);
 
 let timer: NodeJS.Timeout | undefined;
 let interval = 0;

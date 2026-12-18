@@ -50,10 +50,11 @@ function show(p) {
   if (!p) return;
   current = p;
   const start = p.kind === "start";
-  $("title").textContent = start ? "Start recording?" : p.kind === "stopped" ? "Recording finished" : "Debrief Recorder";
+  const notice = p.kind === "notice";
+  $("title").textContent = start ? "Start recording?" : notice ? p.heading : p.kind === "stopped" ? "Recording finished" : "Debrief Recorder";
   $("title").title = $("title").textContent;
   $("message").textContent = p.message;
-  $("message").style.webkitLineClamp = start ? 2 : 6;
+  $("message").style.webkitLineClamp = start || notice ? 2 : 6;
   $("start-ui").hidden = !start;
   $("close").title = start ? "Not now (Esc)" : "Close";
   if (start) {
@@ -62,6 +63,12 @@ function show(p) {
       dot(),
       link("Never ask", "never", `Leave ${p.app} alone from now on`)
     );
+  } else if (notice) {
+    const open = document.createElement("button");
+    open.className = "btn btn-primary btn-sm";
+    open.textContent = "Open";
+    open.addEventListener("click", () => send("open"));
+    $("foot").replaceChildren(open);
   } else {
     const ok = document.createElement("button");
     ok.className = "btn btn-sm";
@@ -69,7 +76,7 @@ function show(p) {
     ok.addEventListener("click", () => send("close"));
     $("foot").replaceChildren(ok);
   }
-  countdown(start ? 60 : p.kind === "stopped" ? 8 : 20, start ? "not_now" : "close");
+  countdown(start ? 60 : notice ? 30 : p.kind === "stopped" ? 8 : 20, start ? "not_now" : "close");
 }
 
 $("start-ui").addEventListener("submit", (e) => {

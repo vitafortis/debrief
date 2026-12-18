@@ -387,6 +387,18 @@ export async function markViewed(db: Db, transcriptId: string) {
   await db.update(transcripts).set({ viewedAt: new Date() }).where(and(eq(transcripts.id, transcriptId), sql`${transcripts.viewedAt} is null`));
 }
 
+/**
+ * Recordings from one device that became ready since `since` and haven't been
+ * opened: summarized, or transcribed with summaries off, or transcribed ten
+ * minutes ago (a summary that's late or failed shouldn't hold the nudge back).
+ */
+export async function listReady(db: Db, device: string, since: Date, summarizing: boolean) {
+  const ready = summarizing
+    ? sql`coalesce(${transcripts.tasksExtractedAt}, case when ${transcripts.processedAt} < now() - interval '10 minutes' then ${transcripts.processedAt} + interval '10 minutes' end)`
+    : sql`${transcripts.processedAt}`;
+  return listMeetingsWhere(db, [sql`${transcripts.viewedAt} is null`, sql`${recordings.device} = ${device}`, sql`${ready} > ${since}`], 20);
+}
+
 /** Transcripts that are ready but haven't been opened yet, newest first. */
 export async function listUnviewed(db: Db, context?: string | null, limit = 4) {
   const rows = await listMeetingsWhere(db, [sql`${transcripts.viewedAt} is null`, ...(context ? [inContext(context)] : [])], 200);

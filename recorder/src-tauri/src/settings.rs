@@ -79,6 +79,8 @@ pub struct Settings {
     pub keep_local_days: u32,
 
     pub launch_at_login: bool,
+    /// Remind you of recordings ready to review and what's waiting each morning.
+    pub reminders: bool,
 }
 
 impl Default for Settings {
@@ -108,6 +110,7 @@ impl Default for Settings {
             recordings_dir: String::new(),
             keep_local_days: 14,
             launch_at_login: true,
+            reminders: true,
         }
     }
 }
